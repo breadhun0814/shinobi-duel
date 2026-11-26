@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.sites-runtime/
+.wrangler/
+.cache/
+.env*
+.dev.vars*
+*.db
+*.db-shm
+*.db-wal
+outputs/

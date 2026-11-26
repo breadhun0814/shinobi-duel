@@ -1,0 +1,1 @@
+{"name":"shinobi-duel","version":"1.1.0","private":true,"type":"commonjs","engines":{"node":">=22.13.0"},"scripts":{"build":"node scripts/build-game.cjs && node scripts/build-worker.cjs","start":"node server.cjs","test":"node tests/battle.cjs && node --test tests/worker.test.mjs","preview:cloud":"node scripts/preview-cloud.mjs"}}
