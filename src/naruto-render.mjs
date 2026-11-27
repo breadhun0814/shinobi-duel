@@ -114,7 +114,7 @@ function updateUI(){
  else if(registering){label=missing.length?'먼저 내 손 모양을 등록하세요':'등록 완료 · 수련 시작을 누르세요';tip=missing.length?'내 손에 맞춰 인 등록 버튼을 누르세요.':'등록 중에는 술법이 발동하지 않습니다.';}
  else if(state.phase==='armed'){label=s.mouth?'결인 완성 · 입을 벌리세요':'결인 완성 · 술법 준비';tip=!demo&&s.mouth&&!faceFresh(now)?'입에서 발동하려면 얼굴 전체가 보여야 합니다.':demo?'술법 발동 또는 입 벌리기 연습 버튼을 누르세요.':s.finish;}
  else if(!s.seals.length){label=n>=65?'나선환 준비 완료':'손바닥에 차크라를 모으세요';tip=demo?'포인터로 이동 · 클릭/SPACE 발사':'한 손을 활짝 펴세요. 완충되면 자동 발사됩니다.';}
- else{label='다음 인: '+sealName(s.seals[state.seq]);tip=!demo&&missing.length?'먼저 등록할 인: '+missing.map(sealName).join(' · '):'각 인을 0.28초 유지하며 순서대로 맺으세요.';}
+ else{label='다음 인: '+sealName(s.seals[state.seq]);tip=!demo&&missing.length?'먼저 등록할 인: '+missing.map(sealName).join(' · '):'각 인을 '+(recognitionSettings().hold/1000)+'초 유지하며 순서대로 맺으세요.';}
  $('stage-state').textContent=label;$('stage-tip').textContent=tip;
  if(state.phase==='seals')$('sequence-status').textContent=registering?'인 등록 → 등록 완료 · 수련 시작 → 순서대로 결인':state.seq?`다음: ${sealName(s.seals[state.seq])} · 다른 술법으로 바꾸려면 처음부터를 누르세요.`:demo?'다음 인 연습 버튼 또는 아래 인 버튼을 사용하세요.':missing.length?'실제 인을 내 손으로 등록한 뒤 수련하세요.':state.matchMargin!==null&&state.matchMargin<.025?'서로 비슷한 인을 구분하기 어렵습니다. 손을 조금 돌려 보여주세요.':'첫 인을 맺어주세요.';
  else $('sequence-status').textContent=state.phase==='armed'?'결인을 모두 완성했습니다.':state.phase==='firing'?'술법 발동 중':state.phase==='cooldown'?'차크라 회복 중':'나선환은 인 없이 사용합니다.';
@@ -130,7 +130,7 @@ function updateUI(){
  if(state.setupMode){$('stage-state').textContent=state.capture?'인 등록 중':sealName($('calibration-seal').value)+' 인을 보여주세요';$('stage-tip').textContent=state.capture?'기록이 끝날 때까지 같은 자세를 유지하세요.':'오른쪽 예시처럼 맺고 현재 인 등록을 누르세요.';}
  else if(pending){$('stage-state').textContent='시작 인: '+sealName(state.autoFlow.keys[0]);$('stage-tip').textContent=$('auto-status').textContent;$('sequence-status').textContent=$('auto-candidates').textContent;}
  else if($('auto-skill').checked&&state.seq===0&&!state.setupMode&&!['armed','firing','cooldown'].includes(state.phase)){$('stage-tip').textContent='첫 인으로 술법 자동 선택 · 손바닥을 펴면 나선환';}
- const registered=!!state.profiles[$('calibration-seal').value],next=nextRegistration();$('capture-seal').hidden=registered;$('retry-seal').hidden=!registered;$('retry-seal').disabled=state.source!=='camera'||!state.cameraReady||!!state.capture;$('retry-seal').textContent=state.capture?'다시 등록 중…':'이 인 다시 등록';$('next-registration').disabled=!!state.capture||!registered||!next;$('next-registration').textContent=next?'다음 인 준비·등록 · '+sealName(next):'다음 미등록 인 없음';
+ const registered=!!state.profiles[$('calibration-seal').value],next=nextRegistration();$('add-pose-variant').hidden=!registered;$('add-pose-variant').disabled=state.source!=='camera'||!state.cameraReady||!!state.capture;$('capture-seal').hidden=registered;$('retry-seal').hidden=!registered;$('retry-seal').disabled=state.source!=='camera'||!state.cameraReady||!!state.capture;$('retry-seal').textContent=state.capture?'다시 등록 중…':'이 인 다시 등록';$('next-registration').disabled=!!state.capture||!registered||!next;$('next-registration').textContent=next?'다음 인 준비·등록 · '+sealName(next):'다음 미등록 인 없음';
  updateLiveGuide();duelRender();
 }
 function updateLiveGuide(){
@@ -138,9 +138,9 @@ function updateLiveGuide(){
  if(state.liveGuideKey!==stamp){$('live-seal-thumb').innerHTML=key?sealThumb(key):'<span class="palm-symbol">◉</span>';$('stage-seal-thumb').innerHTML=key?sealThumb(key):'<span class="palm-symbol">◉</span>';$('next-seal-thumb').innerHTML=next?sealThumb(next):'';state.liveGuideKey=stamp;}
  $('live-seal-label').textContent=setup?'지금 등록할 인':idle?'자동 인식 대기':state.autoFlow.keys.length?'시작 인 인식 완료':s.seals.length?state.seq>=s.seals.length?'결인 완료':'지금 맺을 인':'인 없이 사용';
  $('live-seal-name').textContent=idle?'술법의 첫 인을 맺으세요':key?sealName(key):'손바닥 펴기';
- $('live-seal-tip').textContent=setup?state.capture?'기록 중 · 자세를 유지하세요.':SEALS[key]?.tip||'등록할 인을 선택하세요.':idle?'버튼 선택 없이 시작하세요. 손바닥을 펴면 나선환입니다.':state.autoFlow.keys.length?'다음 인으로 술법을 구분합니다.':state.phase==='armed'?s.finish:s.seals.length?'그림대로 맺고 0.28초 유지하세요.':'손바닥을 펴면 차크라가 모입니다.';
+ $('live-seal-tip').textContent=setup?state.capture?'기록 중 · 자세를 유지하세요.':SEALS[key]?.tip||'등록할 인을 선택하세요.':idle?'버튼 선택 없이 시작하세요. 손바닥을 펴면 나선환입니다.':state.autoFlow.keys.length?'다음 인으로 술법을 구분합니다.':state.phase==='armed'?s.finish:s.seals.length?'등록한 모양으로 '+(recognitionSettings().hold/1000)+'초 유지하세요.':'손바닥을 펴면 차크라가 모입니다.';
  $('next-seal').hidden=!next;$('next-seal-name').textContent=next?sealName(next):'';
  $('stage-seal-caption').textContent=$('live-seal-label').textContent;$('stage-seal-name').textContent=$('live-seal-name').textContent;
- $('seal-hold').style.width=state.autoFlow.keys.length&&key&&state.detected===key?`${clamp((performance.now()-Math.max(state.autoFlow.at,state.sealSince))/SealRouter.HOLD)*100}%`:key&&state.detected===key?`${clamp((performance.now()-state.sealSince)/280)*100}%`:'0%';
+ $('seal-hold').style.width=state.autoFlow.keys.length&&key&&state.detected===key?`${clamp((performance.now()-Math.max(state.autoFlow.at,state.sealSince))/SealRouter.HOLD)*100}%`:key&&state.detected===key?`${clamp((performance.now()-state.sealSince)/recognitionSettings().hold)*100}%`:'0%';
 }
 renderProfiles();calibrationTip();selectSkill(0);
