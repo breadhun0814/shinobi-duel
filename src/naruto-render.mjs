@@ -69,6 +69,7 @@ function drawTracking(){if(!$('skeleton').checked)return;ctx.save();ctx.strokeSt
 function drawDemoFace(){const x=state.w*.5,y=state.h*.27,r=state.h*.09;ctx.save();ctx.strokeStyle='#92b8c04a';ctx.fillStyle='#11222c';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(x,y,r*.65,r,0,0,Math.PI*2);ctx.fill();ctx.stroke();line(x-r*.48,y-r*.12,x-r*.14,y-r*.12);line(x+r*.14,y-r*.12,x+r*.48,y-r*.12);ctx.beginPath();ctx.ellipse(x,y+r*.45,r*.17,r*.1,0,0,Math.PI*2);ctx.stroke();ctx.font='10px monospace';ctx.textAlign='center';ctx.fillStyle='#73929c';ctx.fillText('DEMO FACE',x,y-r*1.25);ctx.restore();}
 function loop(now){
  if(!state.active)return;const dt=state.last?clamp((now-state.last)/1000,0,.05):1/60;state.last=now;const t=now/1000;
+ if(duel.mode==='ai'&&duel.pauseReasons.size&&!state.setupMode){duelRender();state.raf=requestAnimationFrame(loop);return;}
  if(state.source==='camera'){inferHands(now);if(!state.active)return;inferFace(now);}else{state.aim={x:state.pointer.x*state.w,y:state.pointer.y*state.h,size:state.h*.16};state.palmHeld=state.skill===0;}
  duelTick(dt);tickAuto(now);
  const s=SKILLS[state.skill],freshHands=state.source==='demo'||now-state.handAt<250;
@@ -124,7 +125,7 @@ function updateUI(){
  $('quick-register').textContent=(s.seals[state.seq]?sealName(s.seals[state.seq])+' 인 ':'인 ')+'다시 등록';
  $('auto-mode-label').textContent=$('auto-skill').checked?'첫 인으로 자동 선택':'직접 선택 모드';$('auto-return').hidden=$('auto-skill').checked;
  const choices=SealRouter.candidates(state.autoFlow,autoSkills()),pending=state.autoFlow.keys.length>0,short=pending&&choices.find(j=>j.seals.length===state.autoFlow.keys.length);
- $('auto-status').textContent=pending?(short?sealName(state.autoFlow.keys.at(-1))+' 인을 1.1초 더 유지하거나 다음 인을 맺으세요.':'다음 인을 이어서 맺으세요.'):$('auto-skill').checked?(state.seq?'결인을 이어서 맺으세요.':demo?'개별 인 버튼으로 자동 선택을 연습할 수 있어요.':'사용할 술법의 첫 인을 맺어주세요.'):'술법 직접 선택에서 바꾸거나 자동 인식으로 돌아가세요.';
+ $('auto-status').textContent=pending?(short?sealName(state.autoFlow.keys.at(-1))+' 인을 '+(SealRouter.HOLD/1000)+'초 더 유지하거나 다음 인을 맺으세요.':'다음 인을 이어서 맺으세요.'):$('auto-skill').checked?(state.seq?'결인을 이어서 맺으세요.':demo?'개별 인 버튼으로 자동 선택을 연습할 수 있어요.':'사용할 술법의 첫 인을 맺어주세요.'):'술법 직접 선택에서 바꾸거나 자동 인식으로 돌아가세요.';
  $('auto-candidates').textContent=pending?choices.map(j=>j.name+(j===short?' · 유지':j.seals[state.autoFlow.keys.length]?' · 다음 '+sealName(j.seals[state.autoFlow.keys.length]):'')).join(' / '):'';
  if(state.setupMode){$('stage-state').textContent=state.capture?'인 등록 중':sealName($('calibration-seal').value)+' 인을 보여주세요';$('stage-tip').textContent=state.capture?'기록이 끝날 때까지 같은 자세를 유지하세요.':'오른쪽 예시처럼 맺고 현재 인 등록을 누르세요.';}
  else if(pending){$('stage-state').textContent='시작 인: '+sealName(state.autoFlow.keys[0]);$('stage-tip').textContent=$('auto-status').textContent;$('sequence-status').textContent=$('auto-candidates').textContent;}
@@ -140,6 +141,6 @@ function updateLiveGuide(){
  $('live-seal-tip').textContent=setup?state.capture?'기록 중 · 자세를 유지하세요.':SEALS[key]?.tip||'등록할 인을 선택하세요.':idle?'버튼 선택 없이 시작하세요. 손바닥을 펴면 나선환입니다.':state.autoFlow.keys.length?'다음 인으로 술법을 구분합니다.':state.phase==='armed'?s.finish:s.seals.length?'그림대로 맺고 0.28초 유지하세요.':'손바닥을 펴면 차크라가 모입니다.';
  $('next-seal').hidden=!next;$('next-seal-name').textContent=next?sealName(next):'';
  $('stage-seal-caption').textContent=$('live-seal-label').textContent;$('stage-seal-name').textContent=$('live-seal-name').textContent;
- $('seal-hold').style.width=key&&state.detected===key?`${clamp((performance.now()-state.sealSince)/280)*100}%`:'0%';
+ $('seal-hold').style.width=state.autoFlow.keys.length&&key&&state.detected===key?`${clamp((performance.now()-Math.max(state.autoFlow.at,state.sealSince))/SealRouter.HOLD)*100}%`:key&&state.detected===key?`${clamp((performance.now()-state.sealSince)/280)*100}%`:'0%';
 }
 renderProfiles();calibrationTip();selectSkill(0);

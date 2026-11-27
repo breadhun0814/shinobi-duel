@@ -1,9 +1,13 @@
 // 영상이나 손 관절 좌표 대신 결인·술법 이벤트만 대전 서버에 보냅니다.
 const duel={mode:null,match:null,seat:0,room:'',token:'',command:0,chain:Promise.resolve(),poll:0,offset:0,event:0,round:0,incoming:[],log:[],pulse:0,ai:null,aiNext:0,level:'normal',starting:false,staleAt:0,lastUI:0};
-function duelNow(){return Date.now()+duel.offset;}
+duel.pauseReasons=new Set();duel.pausedAt=null;duel.pauseWall=0;
+function duelNow(){return duel.mode==='ai'&&duel.pausedAt!==null?duel.pausedAt:Date.now()+duel.offset;}
+function duelPause(reason){if(duel.mode!=='ai'||!duelLive()||duel.pauseReasons.has(reason))return;if(!duel.pauseReasons.size){duel.pausedAt=duelNow();duel.pauseWall=Date.now();duel.pausePerf=performance.now();}duel.pauseReasons.add(reason);duelRender();}
+function duelResume(reason){if(!duel.pauseReasons.delete(reason)||duel.pauseReasons.size)return;duel.offset-=Date.now()-duel.pauseWall;const elapsed=performance.now()-duel.pausePerf;if(state.seq)state.lastSealAt+=elapsed;if(state.phase==='armed')state.readyAt+=elapsed;if(state.autoFlow.keys.length)state.autoFlow.at+=elapsed;state.last=0;duel.pausedAt=null;duelRender();}
+function duelResetClock(){duel.offset=0;duel.pausedAt=null;duel.pauseWall=0;duel.pauseReasons.clear();}
 function duelLive(){return !!duel.mode&&['active','countdown'].includes(duel.match?.phase);}
 function duelSkill(id){return SKILLS.find(s=>s.id===id)||SKILLS[0];}
-function duelCanCast(){return !duel.mode||!!duel.match&&!BattleCore.check(duel.match,duel.seat,SKILLS[state.skill].id,duelNow())&&!(duel.mode==='online'&&Date.now()-duel.staleAt>4000);}
+function duelCanCast(){return !duel.mode||!duel.pauseReasons.size&&!!duel.match&&!BattleCore.check(duel.match,duel.seat,SKILLS[state.skill].id,duelNow())&&!(duel.mode==='online'&&Date.now()-duel.staleAt>4000);}
 function duelMessage(text){duel.log.unshift(text);duel.log=duel.log.slice(0,4);$('duel-log').textContent=duel.log.join('  ·  ');}
 function duelIngest(data){
  if(data.room===duel.room&&data.revision<=duel.revision)return;duel.revision=data.revision||0;
@@ -31,7 +35,7 @@ function duelCast(id){if(!duel.mode)return true;if(!duelCanCast())return false;
 }
 function duelLeave(){
  if(duel.mode==='online'&&duel.token){const body=JSON.stringify({token:duel.token,command:'leave',seq:++duel.command});fetch('/api/rooms/'+duel.room,{method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:true}).catch(()=>{});}
- clearTimeout(duel.poll);Object.assign(duel,{mode:null,match:null,token:'',room:'',incoming:[],ai:null,log:[],event:0,offset:0,command:0,revision:0,chain:Promise.resolve()});$('duel-hud').hidden=true;document.body.classList.remove('duel-active');
+ clearTimeout(duel.poll);duelResetClock();Object.assign(duel,{mode:null,match:null,token:'',room:'',incoming:[],ai:null,log:[],event:0,offset:0,command:0,revision:0,chain:Promise.resolve()});$('duel-hud').hidden=true;document.body.classList.remove('duel-active');
 }
 async function duelStart(mode,action){
  if(duel.starting||state.active)return;duel.starting=true;$('duel-home-status').textContent='대전 화면을 준비합니다.';
@@ -48,18 +52,20 @@ async function duelStart(mode,action){
 }
 async function duelPoll(){const token=duel.token;if(!token||duel.mode!=='online')return;try{await duelFetch('/api/rooms/'+duel.room,{token,command:'state'});}catch(e){if(duel.token===token){duelMessage('서버 연결 확인 중 · '+e.message);if(Date.now()-duel.staleAt>15000){duelMessage('서버 연결이 끊겼습니다. 정지 후 방에 다시 접속하세요.');return;}}}if(duel.token===token)duel.poll=setTimeout(duelPoll,350);}
 function duelReady(){if(!duel.match||state.capture||state.source==='camera'&&(state.setupMode||missingSeals().length))return;
- resetSequence();if(duel.mode==='online')duelCommand('ready').catch(()=>{});else{duel.match.players[0].ready=true;BattleCore.start(duel.match,Date.now());duelSelected(state.skill);}duelRender();
+ resetSequence();if(duel.mode==='online')duelCommand('ready').catch(()=>{});else{duelResetClock();duel.match.players[0].ready=true;BattleCore.start(duel.match,duelNow());duel.ai=null;duel.aiNext=duel.match.startAt+(AI_PACE[duel.level]||AI_PACE.normal).opening;duelSelected(state.skill);}duelRender();
 }
-function duelRematch(){if(duel.match?.phase!=='ended')return;if(duel.mode==='online')duelCommand('rematch').catch(()=>{});else{duel.match=BattleCore.create(Date.now());duel.match.players.forEach(p=>p.ready=true);BattleCore.start(duel.match,Date.now());duel.event=0;duel.ai=null;duel.aiNext=0;duel.incoming=[];resetSequence();duelSelected(state.skill);}duelRender();}
-const AI_PACE={easy:{seal:1800,gap:3800,flight:2200,defense:.15},normal:{seal:1250,gap:2800,flight:1500,defense:.3},hard:{seal:850,gap:1700,flight:900,defense:.45}};
+function duelRematch(){if(duel.match?.phase!=='ended')return;if(duel.mode==='online')duelCommand('rematch').catch(()=>{});else{duelResetClock();duel.match=BattleCore.create(duelNow());duel.match.players.forEach(p=>p.ready=true);BattleCore.start(duel.match,duelNow());duel.event=0;duel.ai=null;duel.aiNext=duel.match.startAt+(AI_PACE[duel.level]||AI_PACE.normal).opening;duel.incoming=[];resetSequence();duelSelected(state.skill);}duelRender();}
+const AI_PACE={easy:{opening:15000,seal:3500,gap:12000,charge:6000,flight:6000,defense:.1},normal:{opening:10000,seal:2800,gap:8000,charge:4500,flight:4000,defense:.2},hard:{opening:7000,seal:1800,gap:5000,charge:3200,flight:2500,defense:.35}};
+function showAIPace(){const p=AI_PACE[$('duel-difficulty').value]||AI_PACE.normal;$('ai-pace-help').textContent=`처음 ${p.opening/1000}초는 내 결인 준비 시간 · 컴퓨터는 공격 후 ${p.gap/1000}초 휴식. 재등록할 때는 컴퓨터 대전이 잠시 멈춥니다.`;}
+$('duel-difficulty').addEventListener('change',showAIPace);showAIPace();
 function duelAI(now){
- if(duel.match.phase!=='active')return;const p=duel.match.players[1],pace=AI_PACE[duel.level]||AI_PACE.normal,step=pace.seal;
+ if(duel.match.phase!=='active'||duel.pauseReasons.size)return;const p=duel.match.players[1],pace=AI_PACE[duel.level]||AI_PACE.normal,step=pace.seal;
  if(p.stunUntil>now){if(duel.ai)duel.ai.next=now+step;return;}
- if(!duel.ai){if(now<duel.aiNext)return;const danger=duel.match.queue.some(h=>h.seat===0&&h.at-now<1800),defense=['clone','wall','waterclone'],offense=['orb','orb','lightning','fire','water','phoenix','wind','shadow','summon'],pool=danger&&Math.random()<pace.defense?defense:offense,choices=pool.filter(id=>!BattleCore.check(duel.match,1,id,now));if(!choices.length){duel.aiNext=now+700;return;}const id=choices[Math.floor(Math.random()*choices.length)];BattleCore.select(duel.match,1,id,now);duel.ai={id,next:now+(id==='orb'?2400:step)};}
+ if(!duel.ai){if(now<duel.aiNext)return;const danger=duel.match.queue.some(h=>h.seat===0&&h.at-now<1800),defense=['clone','wall','waterclone'],offense=['orb','orb','lightning','fire','water','phoenix','wind','shadow','summon'],pool=danger&&Math.random()<pace.defense?defense:offense,choices=pool.filter(id=>!BattleCore.check(duel.match,1,id,now));if(!choices.length){duel.aiNext=now+700;return;}const id=choices[Math.floor(Math.random()*choices.length)];BattleCore.select(duel.match,1,id,now);duel.ai={id,next:now+(id==='orb'?pace.charge:step)};}
  const plan=duel.ai;if(now<plan.next)return;const sequence=BattleCore.sequences[plan.id];if(p.seal<sequence.length){BattleCore.seal(duel.match,1,sequence[p.seal],now);plan.next=now+step;return;}
  const result=BattleCore.castWithSeals(duel.match,1,plan.id,now);duel.ai=null;duel.aiNext=now+pace.gap;if(result.ok){for(const hit of duel.match.queue)if(hit.id===result.id)hit.at+=pace.flight;const event=duel.match.events.find(e=>e.type==='cast'&&e.attack===result.id);if(event&&BattleCore.defs[plan.id].damage)event.flight=BattleCore.defs[plan.id].flight+pace.flight;duelEvents();}
 }
-function duelTick(dt){if(!duel.mode||!duel.match)return;const now=duelNow();if(duel.mode==='ai'){const previous=duel.match.phase;BattleCore.advance(duel.match,now);if(previous!==duel.match.phase&&duel.match.phase==='active'){resetSequence();duelSelected(state.skill);}duelAI(now);duelEvents();}
+function duelTick(dt){if(!duel.mode||!duel.match)return;if(duel.mode==='ai'&&duel.pauseReasons.size){duelRender();return;}const now=duelNow();if(duel.mode==='ai'){const previous=duel.match.phase;BattleCore.advance(duel.match,now);if(previous!==duel.match.phase&&duel.match.phase==='active'){resetSequence();duelSelected(state.skill);}duelAI(now);duelEvents();}
  duel.pulse=Math.max(0,duel.pulse-dt*2);if(performance.now()-duel.lastUI>100){duelRender();duel.lastUI=performance.now();}
 }
 function duelRender(){
@@ -68,10 +74,11 @@ function duelRender(){
  $('duel-op-name').textContent=duel.mode==='ai'?'컴퓨터 · '+({easy:'쉬움',normal:'보통',hard:'어려움'}[duel.level]):'상대 닌자';
  $('duel-room-code').textContent=duel.mode==='online'?'방 코드 '+duel.room:'COMPUTER DUEL';
  $('duel-time').textContent=m.phase==='countdown'?Math.max(1,Math.ceil((m.startAt-now)/1000)):m.phase==='active'?Math.max(0,Math.ceil((m.endAt-now)/1000))+'초':m.phase==='ended'?m.winner===null?'무승부':m.winner===duel.seat?'승리':'패배':'대기실';
+ $('duel-pause').hidden=duel.mode!=='ai'||!duelLive();$('duel-pause').textContent=duel.pauseReasons.has('manual')?'대결 계속하기':'잠깐 쉬기';
  $('duel-ready').hidden=m.phase!=='waiting';$('duel-ready').disabled=!!state.capture||state.source==='camera'&&(state.setupMode||!!missingSeals().length)||me.ready;$('duel-ready').textContent=me.ready?'상대 준비 기다리는 중':'준비 완료 · 대결 시작';
  $('duel-rematch').hidden=m.phase!=='ended';$('duel-rematch').disabled=duel.mode==='online'&&(!duel.joined?.[1-duel.seat]||duel.rematch?.[duel.seat]);
  $('duel-op-progress').textContent=duel.joined?.[1-duel.seat]?`${duelSkill(op.skill).name} · 결인 ${op.seal}/${BattleCore.sequences[op.skill].length||'충전'}`:'친구에게 방 코드를 알려주세요.';
- const incoming=m.queue.filter(h=>h.seat!==duel.seat).sort((a,b)=>a.at-b.at)[0];$('duel-warning').textContent=m.phase==='active'&&duel.mode==='ai'?(incoming?`${duelSkill(incoming.skill).name} 접근 중 · 약 ${Math.max(.1,(incoming.at-now)/1000).toFixed(1)}초 후 도착`:duel.ai?`컴퓨터가 ${duelSkill(duel.ai.id).name} 준비 중 · 방어할 시간을 확보하세요.`:'컴퓨터가 다음 공격을 준비하고 있습니다.'):'';
+ const incoming=m.queue.filter(h=>h.seat!==duel.seat).sort((a,b)=>a.at-b.at)[0];$('duel-warning').textContent=duel.mode==='ai'&&duel.pauseReasons.size?'컴퓨터 대전 일시정지 · 준비되면 다시 이어집니다.':m.phase==='active'&&duel.mode==='ai'?(incoming?`${duelSkill(incoming.skill).name} 접근 중 · 약 ${Math.max(.1,(incoming.at-now)/1000).toFixed(1)}초 후 도착`:duel.ai?`컴퓨터가 ${duelSkill(duel.ai.id).name} 준비 중 · 방어할 시간을 확보하세요.`:`결인 준비 시간 · 컴퓨터는 ${Math.max(0,Math.ceil((duel.aiNext-now)/1000))}초 뒤 다음 술법을 준비합니다.`):'';
  const wait=Math.max(0,(me.cooldowns[SKILLS[state.skill].id]||0)-now);$('duel-skill-cost').textContent=`차크라 ${def.cost} · ${def.damage?'피해 '+def.damage*(def.hits||1):def.clones?'피격 확률 1/3':def.shield?'방벽 '+def.shield:'회피 1회'} · 재사용 ${def.cooldown/1000}초`+(wait?` · 남은 ${Math.ceil(wait/1000)}초`:'');
  $('duel-state').textContent=m.phase==='ended'?(m.reason==='disconnect'||m.reason==='leave'?'상대 연결 종료':m.reason==='time'?'시간 종료 · 남은 체력으로 판정':'체력 소진'):m.phase==='countdown'?'곧 시작합니다. 첫 인을 준비하세요.':m.phase==='active'?me.stunUntil>now?'그림자 속박 중':duel.mode==='online'&&Date.now()-duel.staleAt>4000?'연결 지연 · 발동 대기':'인을 맺고 상대에게 술법을 날리세요.':'대결 전에 사용할 인을 등록하세요. 나선환은 등록 없이 사용합니다.';
 }
@@ -85,4 +92,6 @@ function duelDraw(){if(!duel.mode||!duel.match)return;const now=duelNow(),h=stat
 }
 $('duel-ai').addEventListener('click',()=>duelStart('ai'));$('duel-create').addEventListener('click',()=>duelStart('online','create'));$('duel-join').addEventListener('click',()=>duelStart('online','join'));$('duel-ready').addEventListener('click',duelReady);$('duel-rematch').addEventListener('click',duelRematch);$('duel-exit').addEventListener('click',()=>stop());
 window.addEventListener('pagehide',duelLeave);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)duelPause('background');else duelResume('background');});
+$('duel-pause').addEventListener('click',()=>{if(duel.pauseReasons.has('manual'))duelResume('manual');else duelPause('manual');});
 $('reset-sequence').addEventListener('click',()=>duelSelected(state.skill));window.addEventListener('keydown',e=>{if(state.active&&e.code==='Backspace'&&!e.target.matches('input,select,textarea'))duelSelected(state.skill);});
