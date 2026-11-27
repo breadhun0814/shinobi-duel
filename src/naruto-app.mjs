@@ -88,7 +88,7 @@ function openRegistration(key=null,all=false){if(state.source!=='camera'){note('
 function closeRegistration(){duelResume('registration');state.capture=null;state.setupMode=false;state.registrationAll=false;document.body.classList.remove('registering');$('calibration').open=false;resetSequence();duelSelected(state.skill);state.lastEventSeal=state.detected;state.lastEventAt=performance.now();state.sealCandidate=null;updateUI();stage.focus({preventScroll:true});}
 function beginTraining(){if(state.source!=='camera'||!state.cameraReady||state.capture)return false;closeRegistration();return true;}
 async function registerFromHome(){if(state.active)return;const starting=startCamera();state.registrationOnly=true;openRegistration(null,true);$('mode-label').textContent='MY HAND SEALS';$('mode-hint').textContent='내 손에 맞춰 등록하고 저장한 뒤 게임을 시작하세요.';await starting;}
-function saveRegistration(){if(state.capture)return;$('save-profiles').checked=true;if(!persistProfiles()){$('calibration-status').textContent='저장하지 못했습니다. 브라우저의 저장 공간 설정을 확인하세요. 현재 등록값은 유지됩니다.';return;}if(state.registrationOnly){stop();note('내 인을 저장했습니다. 수련이나 대전을 시작하세요.',true);}else{closeRegistration();note('인 등록값을 저장했습니다. 손을 풀었다가 다시 인을 맺어주세요.');}}
+function saveRegistration(andTrain=false){if(state.capture)return;$('save-profiles').checked=true;if(!persistProfiles()){$('calibration-status').textContent='저장하지 못했습니다. 브라우저의 저장 공간 설정을 확인하세요. 현재 등록값은 유지됩니다.';return;}if(state.registrationOnly&&andTrain){state.registrationOnly=false;closeRegistration();$('mode-label').textContent='CAMERA TRAINING';$('mode-hint').textContent='저장한 인으로 바로 수련합니다. 첫 인을 맺어주세요.';}else if(state.registrationOnly){stop();note('내 인을 저장했습니다. 수련이나 대전을 시작하세요.',true);}else{closeRegistration();note('인 등록값을 저장했습니다. 손을 풀었다가 다시 인을 맺어주세요.');}}
 function rms(a,b){if(a.length!==b.length)return Infinity;let sum=0;for(let i=0;i<a.length;i++)sum+=(a[i]-b[i])**2;return Math.sqrt(sum/a.length);}
 // 손의 절대 위치와 거리는 정규화하지만 인을 구분하는 손의 방향과 두 손 간 위치는 보존합니다.
 function handFeature(hands){
@@ -98,14 +98,14 @@ function handFeature(hands){
 function matchSeal(feature,profiles=state.profiles){
  if(!feature)return null;const ranks=[];for(const[key,variants]of Object.entries(profiles)){let best=null;for(const p of variants){if(p.count!==feature.count)continue;const d=rms(feature.values,p.mean);if(!best||d<best.d)best={key,d,limit:p.limit};}if(best)ranks.push(best);}ranks.sort((a,b)=>a.d-b.d);const a=ranks[0],b=ranks[1];if(!a)return null;const margin=b?b.d-a.d:Infinity;if(a.d>a.limit||margin<.025)return {key:null,distance:a.d,margin};return {key:a.key,distance:a.d,margin};
 }
-function startCapture(){
+function startCapture(preparation=900){
  if(state.capture)return;
  if(!state.active||state.source!=='camera'||!state.cameraReady){$('calibration-status').textContent='카메라 모드를 시작한 뒤 실제 인을 보여주세요.';return;}
- state.setupMode=true;state.capture={key:$('calibration-seal').value||'rat',start:performance.now(),samples:[]};resetSequence();$('calibration-status').textContent='1초 후 기록합니다. 인을 맺고 그대로 유지하세요.';
+ state.setupMode=true;state.capture={key:$('calibration-seal').value||'rat',start:performance.now(),delay:Number.isFinite(preparation)?preparation:900,samples:[]};resetSequence();$('calibration-status').textContent=`${(state.capture.delay/1000).toFixed(1)}초 후 기록합니다. 예시처럼 인을 맺어주세요.`;
 }
 function captureFrame(feature,now){
  const c=state.capture;if(!c)return;const age=now-c.start;
- if(age<900)return;if(age<=2900){if(feature)c.samples.push(feature);$('calibration-status').textContent=`${sealName(c.key)} 인 기록 중 · ${Math.max(0,(2900-age)/1000).toFixed(1)}초`;return;}
+ const delay=c.delay??900,end=delay+2000;if(age<delay){$('calibration-status').textContent=`${sealName(c.key)} 인 준비 · ${((delay-age)/1000).toFixed(1)}초 후 기록`;return;}if(age<=end){if(feature)c.samples.push(feature);$('calibration-status').textContent=`${sealName(c.key)} 인 기록 중 · ${Math.max(0,(end-age)/1000).toFixed(1)}초`;return;}
  const variants=[];for(const count of [1,2]){const xs=c.samples.filter(f=>f.count===count);if(xs.length<12)continue;const mean=xs[0].values.map((_,i)=>xs.reduce((sum,v)=>sum+v.values[i]/xs.length,0)),errors=xs.map(v=>rms(v.values,mean)),spread=errors.reduce((n,v)=>n+v/errors.length,0);if(spread>.14)continue;variants.push({count,mean,limit:clamp(spread*3+.055,.075,.20)});}
  state.capture=null;if(!variants.length){$('calibration-status').textContent='등록하지 못했습니다. 손 관절이 보이게 하고 같은 자세를 유지한 뒤 다시 등록하세요.';return;}
  for(const[k,ps]of Object.entries(state.profiles)){if(k===c.key)continue;for(const a of variants)for(const b of ps)if(a.count===b.count&&rms(a.mean,b.mean)<.065){$('calibration-status').textContent=`${sealName(k)} 인과 구분이 어렵습니다. 실제 손가락 모양과 카메라 각도를 확인하고 다시 등록하세요.`;return;}}
@@ -178,12 +178,12 @@ async function startCamera(){
 }
 $('skill-picker').addEventListener('change',()=>{const i=Number($('skill-picker').value);if(Number.isInteger(i)&&i>=0&&i<SKILLS.length)selectSkill(i);});
 $('start-camera').addEventListener('click',startCamera);$('start-demo').addEventListener('click',()=>{if(!state.active)enter('demo');});$('stop').addEventListener('click',()=>stop());$('reset-sequence').addEventListener('click',()=>{resetSequence();state.lastEventSeal=null;state.sealCandidate=null;});
-$('capture-seal').addEventListener('click',startCapture);$('retry-seal').addEventListener('click',startCapture);$('next-registration').addEventListener('click',()=>{if(state.capture||!state.profiles[$('calibration-seal').value])return;const next=nextRegistration();if(next)chooseRegistration(next);});$('calibration-seal').addEventListener('change',()=>chooseRegistration($('calibration-seal').value));
+$('capture-seal').addEventListener('click',startCapture);$('retry-seal').addEventListener('click',startCapture);$('next-registration').addEventListener('click',()=>{if(state.capture||!state.profiles[$('calibration-seal').value])return;const next=nextRegistration();if(next){chooseRegistration(next);startCapture(2000);}});$('calibration-seal').addEventListener('change',()=>chooseRegistration($('calibration-seal').value));
 $('register-needed').addEventListener('click',()=>{const key=missingSeals()[0];if(key)chooseRegistration(key);else $('calibration-status').textContent='이 술법에 필요한 인은 모두 등록되어 있습니다.';});
 $('home-register').addEventListener('click',registerFromHome);
 $('open-calibration').addEventListener('click',()=>openRegistration(null,true));
 $('quick-register').addEventListener('click',()=>openRegistration(SKILLS[state.skill].seals[state.seq]||state.autoFlow.keys.at(-1)||state.detected||$('calibration-seal').value));
-$('save-registration').addEventListener('click',saveRegistration);
+$('save-registration').addEventListener('click',()=>saveRegistration());$('save-and-train').addEventListener('click',()=>saveRegistration(true));
 $('cancel-registration').addEventListener('click',()=>{if(state.registrationOnly)stop();else closeRegistration();});
 $('auto-return').addEventListener('click',()=>{ $('auto-skill').checked=true;resetSequence();duelSelected(state.skill);updateUI();});
 $('auto-skill').addEventListener('change',()=>{resetSequence();duelSelected(state.skill);updateUI();});

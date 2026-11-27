@@ -73,7 +73,7 @@ function loop(now){
  if(state.source==='camera'){inferHands(now);if(!state.active)return;inferFace(now);}else{state.aim={x:state.pointer.x*state.w,y:state.pointer.y*state.h,size:state.h*.16};state.palmHeld=state.skill===0;}
  duelTick(dt);tickAuto(now);
  const s=SKILLS[state.skill],freshHands=state.source==='demo'||now-state.handAt<250;
- if(state.capture&&now-state.capture.start>3200)captureFrame(null,now);
+ if(state.capture&&now-state.capture.start>(state.capture.delay??900)+2300)captureFrame(null,now);
  if(state.seq>0&&state.phase==='seals'&&now-state.lastSealAt>12000){resetSequence();$('sequence-status').textContent='12초 동안 다음 인이 없어 처음부터 시작합니다.';}
  if(state.phase==='charge'){
   const held=state.palmHeld&&freshHands&&!state.capture&&!state.setupMode&&!state.autoFlow.keys.length;state.charge=clamp(state.charge+(held?dt/1.6:-dt));
@@ -118,9 +118,9 @@ function updateUI(){
  $('stage-state').textContent=label;$('stage-tip').textContent=tip;
  if(state.phase==='seals')$('sequence-status').textContent=registering?'인 등록 → 등록 완료 · 수련 시작 → 순서대로 결인':state.seq?`다음: ${sealName(s.seals[state.seq])} · 다른 술법으로 바꾸려면 처음부터를 누르세요.`:demo?'다음 인 연습 버튼 또는 아래 인 버튼을 사용하세요.':missing.length?'실제 인을 내 손으로 등록한 뒤 수련하세요.':state.matchMargin!==null&&state.matchMargin<.025?'서로 비슷한 인을 구분하기 어렵습니다. 손을 조금 돌려 보여주세요.':'첫 인을 맺어주세요.';
  else $('sequence-status').textContent=state.phase==='armed'?'결인을 모두 완성했습니다.':state.phase==='firing'?'술법 발동 중':state.phase==='cooldown'?'차크라 회복 중':'나선환은 인 없이 사용합니다.';
- $('capture-seal').disabled=state.source!=='camera'||!state.cameraReady||!!state.capture;$('demo-next').disabled=!demo||!s.seals[state.seq]||['armed','firing','cooldown'].includes(state.phase);$('demo-mouth').disabled=!demo||!s.mouth||state.phase!=='armed';
+ $('cancel-capture').hidden=!state.capture;$('capture-seal').disabled=state.source!=='camera'||!state.cameraReady||!!state.capture;$('demo-next').disabled=!demo||!s.seals[state.seq]||['armed','firing','cooldown'].includes(state.phase);$('demo-mouth').disabled=!demo||!s.mouth||state.phase!=='armed';
  $('open-calibration').disabled=demo;$('quick-register').disabled=demo;$('calibration').hidden=!state.setupMode;
- $('save-registration').disabled=!!state.capture||!state.cameraReady;$('save-registration').textContent=state.registrationOnly?'저장하고 메인으로':duel.mode?'저장하고 대결 복귀':'저장하고 수련 복귀';
+ $('save-and-train').hidden=!state.registrationOnly;$('save-and-train').disabled=!!state.capture||!state.cameraReady;$('save-registration').disabled=!!state.capture||!state.cameraReady;$('save-registration').textContent=state.registrationOnly?'저장하고 메인으로':duel.mode?'저장하고 대결 복귀':'저장하고 수련 복귀';
  $('cancel-registration').textContent=state.registrationOnly?'메인으로':'등록 화면 닫기';
  $('quick-register').textContent=(s.seals[state.seq]?sealName(s.seals[state.seq])+' 인 ':'인 ')+'다시 등록';
  $('auto-mode-label').textContent=$('auto-skill').checked?'첫 인으로 자동 선택':'직접 선택 모드';$('auto-return').hidden=$('auto-skill').checked;
@@ -130,7 +130,7 @@ function updateUI(){
  if(state.setupMode){$('stage-state').textContent=state.capture?'인 등록 중':sealName($('calibration-seal').value)+' 인을 보여주세요';$('stage-tip').textContent=state.capture?'기록이 끝날 때까지 같은 자세를 유지하세요.':'오른쪽 예시처럼 맺고 현재 인 등록을 누르세요.';}
  else if(pending){$('stage-state').textContent='시작 인: '+sealName(state.autoFlow.keys[0]);$('stage-tip').textContent=$('auto-status').textContent;$('sequence-status').textContent=$('auto-candidates').textContent;}
  else if($('auto-skill').checked&&state.seq===0&&!state.setupMode&&!['armed','firing','cooldown'].includes(state.phase)){$('stage-tip').textContent='첫 인으로 술법 자동 선택 · 손바닥을 펴면 나선환';}
- const registered=!!state.profiles[$('calibration-seal').value],next=nextRegistration();$('capture-seal').hidden=registered;$('retry-seal').hidden=!registered;$('retry-seal').disabled=state.source!=='camera'||!state.cameraReady||!!state.capture;$('retry-seal').textContent=state.capture?'다시 등록 중…':'이 인 다시 등록';$('next-registration').disabled=!!state.capture||!registered||!next;$('next-registration').textContent=next?'다음 인 · '+sealName(next):'다음 미등록 인 없음';
+ const registered=!!state.profiles[$('calibration-seal').value],next=nextRegistration();$('capture-seal').hidden=registered;$('retry-seal').hidden=!registered;$('retry-seal').disabled=state.source!=='camera'||!state.cameraReady||!!state.capture;$('retry-seal').textContent=state.capture?'다시 등록 중…':'이 인 다시 등록';$('next-registration').disabled=!!state.capture||!registered||!next;$('next-registration').textContent=next?'다음 인 준비·등록 · '+sealName(next):'다음 미등록 인 없음';
  updateLiveGuide();duelRender();
 }
 function updateLiveGuide(){

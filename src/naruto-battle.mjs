@@ -35,23 +35,24 @@ function duelCast(id){if(!duel.mode)return true;if(!duelCanCast())return false;
 }
 function duelLeave(){
  if(duel.mode==='online'&&duel.token){const body=JSON.stringify({token:duel.token,command:'leave',seq:++duel.command});fetch('/api/rooms/'+duel.room,{method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:true}).catch(()=>{});}
- clearTimeout(duel.poll);duelResetClock();Object.assign(duel,{mode:null,match:null,token:'',room:'',incoming:[],ai:null,log:[],event:0,offset:0,command:0,revision:0,chain:Promise.resolve()});$('duel-hud').hidden=true;document.body.classList.remove('duel-active');
+ clearTimeout(duel.poll);$('duel-copy-invite').textContent='초대 링크 복사';$('duel-invite-url').hidden=true;duelResetClock();Object.assign(duel,{mode:null,match:null,token:'',room:'',incoming:[],ai:null,log:[],event:0,offset:0,command:0,revision:0,chain:Promise.resolve()});$('duel-hud').hidden=true;document.body.classList.remove('duel-active');
 }
 async function duelStart(mode,action){
  if(duel.starting||state.active)return;duel.starting=true;$('duel-home-status').textContent='대전 화면을 준비합니다.';
  try{
   if(mode==='online'&&!/^https?:$/.test(location.protocol))throw Error('온라인은 실행하기.cmd로 서버를 켠 뒤 http://127.0.0.1:8768 에서 열어주세요.');
-  const code=$('duel-room-input').value.trim().toUpperCase();if(mode==='online'&&action==='join'&&!/^[A-Z2-9]{6}$/.test(code))throw Error('참가할 방 코드 6자리를 입력하세요.');
+  const code=roomCodeFrom($('duel-room-input').value);if(mode==='online'&&action==='join'&&!/^[A-Z2-9]{6}$/.test(code))throw Error('참가할 방 코드 6자리를 입력하세요.');
   if($('duel-demo').checked)enter('demo');else{await startCamera();if(!state.cameraReady)throw Error('카메라를 시작하지 못했습니다. 메인 안내를 확인하세요.');}
   Object.assign(duel,{mode,seat:0,event:0,round:0,incoming:[],log:[],offset:0,command:0,level:$('duel-difficulty').value||'normal',ai:null,aiNext:0});
   if(mode==='ai'){duel.match=BattleCore.create(Date.now());duel.joined=[true,true];duel.match.players[1].ready=true;duel.staleAt=Date.now();}
   else{const data=await duelFetch('/api/rooms',{action,code});duel.token=data.token;duelIngest(data);duelPoll();}
-  document.body.classList.add('duel-active');$('duel-hud').hidden=false;$('duel-home-status').textContent='';$('mode-label').textContent=mode==='ai'?'COMPUTER DUEL':'ONLINE DUEL';$('mode-hint').textContent=state.source==='demo'?'버튼 체험 대전 · 실제 손 인식이 아닙니다.':'내 손으로 결인하고 상대에게 술법을 날리세요.';duelSelected(state.skill);duelMessage(state.source==='demo'?'버튼 체험 대전 · 실제 손 인식이 아닙니다.':'필요한 인을 등록하고 준비 완료를 누르세요.');duelRender();resize();
+  document.body.classList.add('duel-active');$('duel-hud').hidden=false;$('duel-home-status').textContent='';$('mode-label').textContent=mode==='ai'?'COMPUTER DUEL':'ONLINE DUEL';$('mode-hint').textContent=state.source==='demo'?'버튼 체험 대전 · 실제 손 인식이 아닙니다.':'내 손으로 결인하고 상대에게 술법을 날리세요.';duelSelected(state.skill);duelMessage(state.source==='demo'?'버튼 체험 대전 · 실제 손 인식이 아닙니다.':'필요한 인을 등록하고 준비 완료를 누르세요.');duelRender();resize();if(mode==='ai')duelReady();
  }catch(e){if(state.active)stop();$('duel-home-status').textContent=e.message||'대전을 준비하지 못했습니다.';}
  finally{duel.starting=false;}
 }
 async function duelPoll(){const token=duel.token;if(!token||duel.mode!=='online')return;try{await duelFetch('/api/rooms/'+duel.room,{token,command:'state'});}catch(e){if(duel.token===token){duelMessage('서버 연결 확인 중 · '+e.message);if(Date.now()-duel.staleAt>15000){duelMessage('서버 연결이 끊겼습니다. 정지 후 방에 다시 접속하세요.');return;}}}if(duel.token===token)duel.poll=setTimeout(duelPoll,350);}
-function duelReady(){if(!duel.match||state.capture||state.source==='camera'&&(state.setupMode||missingSeals().length))return;
+function needsDuelSetup(){return state.source==='camera'&&(state.setupMode||!$('auto-skill').checked&&missingSeals().length>0);}
+function duelReady(){if(!duel.match||duel.match.phase!=='waiting'||state.capture||needsDuelSetup())return;
  resetSequence();if(duel.mode==='online')duelCommand('ready').catch(()=>{});else{duelResetClock();duel.match.players[0].ready=true;BattleCore.start(duel.match,duelNow());duel.ai=null;duel.aiNext=duel.match.startAt+(AI_PACE[duel.level]||AI_PACE.normal).opening;duelSelected(state.skill);}duelRender();
 }
 function duelRematch(){if(duel.match?.phase!=='ended')return;if(duel.mode==='online')duelCommand('rematch').catch(()=>{});else{duelResetClock();duel.match=BattleCore.create(duelNow());duel.match.players.forEach(p=>p.ready=true);BattleCore.start(duel.match,duelNow());duel.event=0;duel.ai=null;duel.aiNext=duel.match.startAt+(AI_PACE[duel.level]||AI_PACE.normal).opening;duel.incoming=[];resetSequence();duelSelected(state.skill);}duelRender();}
@@ -74,8 +75,9 @@ function duelRender(){
  $('duel-op-name').textContent=duel.mode==='ai'?'컴퓨터 · '+({easy:'쉬움',normal:'보통',hard:'어려움'}[duel.level]):'상대 닌자';
  $('duel-room-code').textContent=duel.mode==='online'?'방 코드 '+duel.room:'COMPUTER DUEL';
  $('duel-time').textContent=m.phase==='countdown'?Math.max(1,Math.ceil((m.startAt-now)/1000)):m.phase==='active'?Math.max(0,Math.ceil((m.endAt-now)/1000))+'초':m.phase==='ended'?m.winner===null?'무승부':m.winner===duel.seat?'승리':'패배':'대기실';
+ $('duel-copy-invite').hidden=duel.mode!=='online'||!duel.room;if(duel.mode!=='online')$('duel-invite-url').hidden=true;
  $('duel-pause').hidden=duel.mode!=='ai'||!duelLive();$('duel-pause').textContent=duel.pauseReasons.has('manual')?'대결 계속하기':'잠깐 쉬기';
- $('duel-ready').hidden=m.phase!=='waiting';$('duel-ready').disabled=!!state.capture||state.source==='camera'&&(state.setupMode||!!missingSeals().length)||me.ready;$('duel-ready').textContent=me.ready?'상대 준비 기다리는 중':'준비 완료 · 대결 시작';
+ $('duel-ready').hidden=m.phase!=='waiting';$('duel-ready').disabled=!!state.capture||needsDuelSetup()||me.ready;$('duel-ready').textContent=me.ready?'상대 준비 기다리는 중':'준비 완료 · 대결 시작';
  $('duel-rematch').hidden=m.phase!=='ended';$('duel-rematch').disabled=duel.mode==='online'&&(!duel.joined?.[1-duel.seat]||duel.rematch?.[duel.seat]);
  $('duel-op-progress').textContent=duel.joined?.[1-duel.seat]?`${duelSkill(op.skill).name} · 결인 ${op.seal}/${BattleCore.sequences[op.skill].length||'충전'}`:'친구에게 방 코드를 알려주세요.';
  const incoming=m.queue.filter(h=>h.seat!==duel.seat).sort((a,b)=>a.at-b.at)[0];$('duel-warning').textContent=duel.mode==='ai'&&duel.pauseReasons.size?'컴퓨터 대전 일시정지 · 준비되면 다시 이어집니다.':m.phase==='active'&&duel.mode==='ai'?(incoming?`${duelSkill(incoming.skill).name} 접근 중 · 약 ${Math.max(.1,(incoming.at-now)/1000).toFixed(1)}초 후 도착`:duel.ai?`컴퓨터가 ${duelSkill(duel.ai.id).name} 준비 중 · 방어할 시간을 확보하세요.`:`결인 준비 시간 · 컴퓨터는 ${Math.max(0,Math.ceil((duel.aiNext-now)/1000))}초 뒤 다음 술법을 준비합니다.`):'';
