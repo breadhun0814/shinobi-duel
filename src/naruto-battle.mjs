@@ -12,7 +12,7 @@ function duelIngest(data){
  duelEvents();if(old!==duel.match.phase&&['countdown','active'].includes(duel.match.phase)){resetSequence();duelSelected(state.skill);}duelRender();
 }
 function duelEvents(){if(!duel.match)return;for(const e of duel.match.events){if(e.id<=duel.event)continue;duel.event=e.id;
- if(e.type==='cast'){const skill=duelSkill(e.skill);duelMessage((e.seat===duel.seat?'나: ':'상대: ')+skill.name);if(e.seat!==duel.seat&&BattleCore.defs[e.skill].damage){duel.incoming.push({...e,end:e.at+BattleCore.defs[e.skill].flight});duel.incoming=duel.incoming.slice(-5);}}
+ if(e.type==='cast'){const skill=duelSkill(e.skill);duelMessage((e.seat===duel.seat?'나: ':'상대: ')+skill.name);if(e.seat!==duel.seat&&BattleCore.defs[e.skill].damage){duel.incoming.push({...e,end:e.at+(e.flight||BattleCore.defs[e.skill].flight)});duel.incoming=duel.incoming.slice(-5);}}
  if(e.type==='clone-roll')duelMessage((e.seat===duel.seat?'내':'상대')+' 그림자분신: '+(e.hit?'본체 피격 · 1/3':'분신에 명중 · 회피'));
  if(e.type==='evade')duelMessage((e.seat===duel.seat?'내':'상대')+' 분신이 공격을 피했습니다.');
  if(e.type==='hit'){if(e.seat===duel.seat&&e.damage>0)duel.pulse=1;duelMessage((e.seat===duel.seat?'나':'상대')+` 피해 ${e.damage}`+(e.absorbed?` · 방어 ${e.absorbed}`:''));}
@@ -51,12 +51,13 @@ function duelReady(){if(!duel.match||state.capture||state.source==='camera'&&(st
  resetSequence();if(duel.mode==='online')duelCommand('ready').catch(()=>{});else{duel.match.players[0].ready=true;BattleCore.start(duel.match,Date.now());duelSelected(state.skill);}duelRender();
 }
 function duelRematch(){if(duel.match?.phase!=='ended')return;if(duel.mode==='online')duelCommand('rematch').catch(()=>{});else{duel.match=BattleCore.create(Date.now());duel.match.players.forEach(p=>p.ready=true);BattleCore.start(duel.match,Date.now());duel.event=0;duel.ai=null;duel.aiNext=0;duel.incoming=[];resetSequence();duelSelected(state.skill);}duelRender();}
+const AI_PACE={easy:{seal:1800,gap:3800,flight:2200,defense:.15},normal:{seal:1250,gap:2800,flight:1500,defense:.3},hard:{seal:850,gap:1700,flight:900,defense:.45}};
 function duelAI(now){
- if(duel.match.phase!=='active')return;const p=duel.match.players[1],step={easy:1100,normal:750,hard:480}[duel.level]||750;
+ if(duel.match.phase!=='active')return;const p=duel.match.players[1],pace=AI_PACE[duel.level]||AI_PACE.normal,step=pace.seal;
  if(p.stunUntil>now){if(duel.ai)duel.ai.next=now+step;return;}
- if(!duel.ai){if(now<duel.aiNext)return;const danger=duel.match.queue.some(h=>h.seat===0&&h.at-now<1800),defense=['clone','wall','waterclone'],offense=['orb','lightning','fire','water','phoenix','wind','shadow','summon'],pool=danger&&Math.random()<.6?defense:offense,choices=pool.filter(id=>!BattleCore.check(duel.match,1,id,now));if(!choices.length){duel.aiNext=now+500;return;}const id=choices[Math.floor(Math.random()*choices.length)];BattleCore.select(duel.match,1,id,now);duel.ai={id,next:now+(id==='orb'?1600:step)};}
+ if(!duel.ai){if(now<duel.aiNext)return;const danger=duel.match.queue.some(h=>h.seat===0&&h.at-now<1800),defense=['clone','wall','waterclone'],offense=['orb','orb','lightning','fire','water','phoenix','wind','shadow','summon'],pool=danger&&Math.random()<pace.defense?defense:offense,choices=pool.filter(id=>!BattleCore.check(duel.match,1,id,now));if(!choices.length){duel.aiNext=now+700;return;}const id=choices[Math.floor(Math.random()*choices.length)];BattleCore.select(duel.match,1,id,now);duel.ai={id,next:now+(id==='orb'?2400:step)};}
  const plan=duel.ai;if(now<plan.next)return;const sequence=BattleCore.sequences[plan.id];if(p.seal<sequence.length){BattleCore.seal(duel.match,1,sequence[p.seal],now);plan.next=now+step;return;}
- const result=BattleCore.castWithSeals(duel.match,1,plan.id,now);duel.ai=null;duel.aiNext=now+(duel.level==='easy'?2200:duel.level==='hard'?450:1300);if(result.ok)duelEvents();
+ const result=BattleCore.castWithSeals(duel.match,1,plan.id,now);duel.ai=null;duel.aiNext=now+pace.gap;if(result.ok){for(const hit of duel.match.queue)if(hit.id===result.id)hit.at+=pace.flight;const event=duel.match.events.find(e=>e.type==='cast'&&e.attack===result.id);if(event&&BattleCore.defs[plan.id].damage)event.flight=BattleCore.defs[plan.id].flight+pace.flight;duelEvents();}
 }
 function duelTick(dt){if(!duel.mode||!duel.match)return;const now=duelNow();if(duel.mode==='ai'){const previous=duel.match.phase;BattleCore.advance(duel.match,now);if(previous!==duel.match.phase&&duel.match.phase==='active'){resetSequence();duelSelected(state.skill);}duelAI(now);duelEvents();}
  duel.pulse=Math.max(0,duel.pulse-dt*2);if(performance.now()-duel.lastUI>100){duelRender();duel.lastUI=performance.now();}
@@ -70,6 +71,7 @@ function duelRender(){
  $('duel-ready').hidden=m.phase!=='waiting';$('duel-ready').disabled=!!state.capture||state.source==='camera'&&(state.setupMode||!!missingSeals().length)||me.ready;$('duel-ready').textContent=me.ready?'상대 준비 기다리는 중':'준비 완료 · 대결 시작';
  $('duel-rematch').hidden=m.phase!=='ended';$('duel-rematch').disabled=duel.mode==='online'&&(!duel.joined?.[1-duel.seat]||duel.rematch?.[duel.seat]);
  $('duel-op-progress').textContent=duel.joined?.[1-duel.seat]?`${duelSkill(op.skill).name} · 결인 ${op.seal}/${BattleCore.sequences[op.skill].length||'충전'}`:'친구에게 방 코드를 알려주세요.';
+ const incoming=m.queue.filter(h=>h.seat!==duel.seat).sort((a,b)=>a.at-b.at)[0];$('duel-warning').textContent=m.phase==='active'&&duel.mode==='ai'?(incoming?`${duelSkill(incoming.skill).name} 접근 중 · 약 ${Math.max(.1,(incoming.at-now)/1000).toFixed(1)}초 후 도착`:duel.ai?`컴퓨터가 ${duelSkill(duel.ai.id).name} 준비 중 · 방어할 시간을 확보하세요.`:'컴퓨터가 다음 공격을 준비하고 있습니다.'):'';
  const wait=Math.max(0,(me.cooldowns[SKILLS[state.skill].id]||0)-now);$('duel-skill-cost').textContent=`차크라 ${def.cost} · ${def.damage?'피해 '+def.damage*(def.hits||1):def.clones?'피격 확률 1/3':def.shield?'방벽 '+def.shield:'회피 1회'} · 재사용 ${def.cooldown/1000}초`+(wait?` · 남은 ${Math.ceil(wait/1000)}초`:'');
  $('duel-state').textContent=m.phase==='ended'?(m.reason==='disconnect'||m.reason==='leave'?'상대 연결 종료':m.reason==='time'?'시간 종료 · 남은 체력으로 판정':'체력 소진'):m.phase==='countdown'?'곧 시작합니다. 첫 인을 준비하세요.':m.phase==='active'?me.stunUntil>now?'그림자 속박 중':duel.mode==='online'&&Date.now()-duel.staleAt>4000?'연결 지연 · 발동 대기':'인을 맺고 상대에게 술법을 날리세요.':'대결 전에 사용할 인을 등록하세요. 나선환은 등록 없이 사용합니다.';
 }

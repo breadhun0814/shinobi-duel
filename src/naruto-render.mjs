@@ -1,6 +1,6 @@
 // 발동 조건은 렌더링과 별도로 검사합니다. 카메라 모드에서는 연습 버튼으로 인을 건너뛸 수 없습니다.
 function canCast(now=performance.now()){
- if(!state.active||!$('loading').hidden||state.capture||!duelCanCast()||state.source==='camera'&&state.setupMode)return false;const s=SKILLS[state.skill];
+ if(!state.active||state.autoFlow.keys.length||!$('loading').hidden||state.capture||!duelCanCast()||state.source==='camera'&&state.setupMode)return false;const s=SKILLS[state.skill];
  if(s.seals.length){if(state.phase!=='armed'||state.seq!==s.seals.length)return false;}
  else if(state.phase!=='charge'||state.charge<.65)return false;
  if(state.source==='camera'){
@@ -70,12 +70,12 @@ function drawDemoFace(){const x=state.w*.5,y=state.h*.27,r=state.h*.09;ctx.save(
 function loop(now){
  if(!state.active)return;const dt=state.last?clamp((now-state.last)/1000,0,.05):1/60;state.last=now;const t=now/1000;
  if(state.source==='camera'){inferHands(now);if(!state.active)return;inferFace(now);}else{state.aim={x:state.pointer.x*state.w,y:state.pointer.y*state.h,size:state.h*.16};state.palmHeld=state.skill===0;}
- duelTick(dt);
+ duelTick(dt);tickAuto(now);
  const s=SKILLS[state.skill],freshHands=state.source==='demo'||now-state.handAt<250;
  if(state.capture&&now-state.capture.start>3200)captureFrame(null,now);
  if(state.seq>0&&state.phase==='seals'&&now-state.lastSealAt>12000){resetSequence();$('sequence-status').textContent='12초 동안 다음 인이 없어 처음부터 시작합니다.';}
  if(state.phase==='charge'){
-  const held=state.palmHeld&&freshHands&&!state.capture;state.charge=clamp(state.charge+(held?dt/1.6:-dt));
+  const held=state.palmHeld&&freshHands&&!state.capture&&!state.setupMode&&!state.autoFlow.keys.length;state.charge=clamp(state.charge+(held?dt/1.6:-dt));
   if(state.source==='camera'&&held&&state.charge>=1&&state.handAt===now)cast();
  }else if(state.phase==='armed'){
   if(now-state.readyAt>10000)resetSequence();
@@ -106,7 +106,7 @@ function updateUI(){
  $('begin-registration').hidden=!missing.length;$('begin-training').hidden=!!missing.length;
  $('begin-training').disabled=!state.cameraReady||!!state.capture;$('finish-registration').hidden=demo||!s.seals.length;$('finish-registration').disabled=!state.cameraReady||!!state.capture||!!missing.length;
  $('finish-registration').textContent=missing.length?`남은 인 ${missing.length}개 등록 후 수련 시작`:'등록 완료 · 수련 시작';
- $('open-calibration').textContent=s.seals.length?`내 손에 맞춰 인 등록 (${required-missing.length}/${required})`:'내 손에 맞춰 인 등록';
+ $('open-calibration').textContent=`전체 인 관리 (${Object.keys(state.profiles).length}/13)`;
  if(state.phase==='firing'){label=s.name+' 발동';tip=s.mouth?'입 위치에서 술법 방출':'차크라 방출';}
  else if(state.phase==='cooldown'){label='차크라 회복 중';tip='다음 술법을 준비하세요.';}
  else if(state.capture){label='인 등록 중';tip=sealName(state.capture.key)+' 자세를 유지하세요.';}
@@ -118,18 +118,28 @@ function updateUI(){
  if(state.phase==='seals')$('sequence-status').textContent=registering?'인 등록 → 등록 완료 · 수련 시작 → 순서대로 결인':state.seq?`다음: ${sealName(s.seals[state.seq])} · 다른 술법으로 바꾸려면 처음부터를 누르세요.`:demo?'다음 인 연습 버튼 또는 아래 인 버튼을 사용하세요.':missing.length?'실제 인을 내 손으로 등록한 뒤 수련하세요.':state.matchMargin!==null&&state.matchMargin<.025?'서로 비슷한 인을 구분하기 어렵습니다. 손을 조금 돌려 보여주세요.':'첫 인을 맺어주세요.';
  else $('sequence-status').textContent=state.phase==='armed'?'결인을 모두 완성했습니다.':state.phase==='firing'?'술법 발동 중':state.phase==='cooldown'?'차크라 회복 중':'나선환은 인 없이 사용합니다.';
  $('capture-seal').disabled=state.source!=='camera'||!state.cameraReady||!!state.capture;$('demo-next').disabled=!demo||!s.seals[state.seq]||['armed','firing','cooldown'].includes(state.phase);$('demo-mouth').disabled=!demo||!s.mouth||state.phase!=='armed';
- $('open-calibration').disabled=duelLive();$('calibration').hidden=duelLive();
+ $('open-calibration').disabled=demo;$('quick-register').disabled=demo;$('calibration').hidden=!state.setupMode;
+ $('save-registration').disabled=!!state.capture||!state.cameraReady;$('save-registration').textContent=state.registrationOnly?'저장하고 메인으로':duel.mode?'저장하고 대결 복귀':'저장하고 수련 복귀';
+ $('cancel-registration').textContent=state.registrationOnly?'메인으로':'등록 화면 닫기';
+ $('quick-register').textContent=(s.seals[state.seq]?sealName(s.seals[state.seq])+' 인 ':'인 ')+'다시 등록';
+ $('auto-mode-label').textContent=$('auto-skill').checked?'첫 인으로 자동 선택':'직접 선택 모드';$('auto-return').hidden=$('auto-skill').checked;
+ const choices=SealRouter.candidates(state.autoFlow,autoSkills()),pending=state.autoFlow.keys.length>0,short=pending&&choices.find(j=>j.seals.length===state.autoFlow.keys.length);
+ $('auto-status').textContent=pending?(short?sealName(state.autoFlow.keys.at(-1))+' 인을 1.1초 더 유지하거나 다음 인을 맺으세요.':'다음 인을 이어서 맺으세요.'):$('auto-skill').checked?(state.seq?'결인을 이어서 맺으세요.':demo?'개별 인 버튼으로 자동 선택을 연습할 수 있어요.':'사용할 술법의 첫 인을 맺어주세요.'):'술법 직접 선택에서 바꾸거나 자동 인식으로 돌아가세요.';
+ $('auto-candidates').textContent=pending?choices.map(j=>j.name+(j===short?' · 유지':j.seals[state.autoFlow.keys.length]?' · 다음 '+sealName(j.seals[state.autoFlow.keys.length]):'')).join(' / '):'';
+ if(state.setupMode){$('stage-state').textContent=state.capture?'인 등록 중':sealName($('calibration-seal').value)+' 인을 보여주세요';$('stage-tip').textContent=state.capture?'기록이 끝날 때까지 같은 자세를 유지하세요.':'오른쪽 예시처럼 맺고 현재 인 등록을 누르세요.';}
+ else if(pending){$('stage-state').textContent='시작 인: '+sealName(state.autoFlow.keys[0]);$('stage-tip').textContent=$('auto-status').textContent;$('sequence-status').textContent=$('auto-candidates').textContent;}
+ else if($('auto-skill').checked&&state.seq===0&&!state.setupMode&&!['armed','firing','cooldown'].includes(state.phase)){$('stage-tip').textContent='첫 인으로 술법 자동 선택 · 손바닥을 펴면 나선환';}
  const registered=!!state.profiles[$('calibration-seal').value],next=nextRegistration();$('capture-seal').hidden=registered;$('retry-seal').hidden=!registered;$('retry-seal').disabled=state.source!=='camera'||!state.cameraReady||!!state.capture;$('retry-seal').textContent=state.capture?'다시 등록 중…':'이 인 다시 등록';$('next-registration').disabled=!!state.capture||!registered||!next;$('next-registration').textContent=next?'다음 인 · '+sealName(next):'다음 미등록 인 없음';
  updateLiveGuide();duelRender();
 }
 function updateLiveGuide(){
- const s=SKILLS[state.skill],setup=state.source==='camera'&&(state.setupMode||state.capture),key=setup?state.capture?.key||$('calibration-seal').value:s.seals[Math.min(state.seq,s.seals.length-1)],next=setup?nextRegistration():s.seals[state.seq+1],stamp=[key,next,setup].join('|');
+ const s=SKILLS[state.skill],setup=state.source==='camera'&&(state.setupMode||state.capture),idle=$('auto-skill').checked&&!setup&&!state.seq&&!state.autoFlow.keys.length&&!['armed','firing','cooldown'].includes(state.phase),key=setup?state.capture?.key||$('calibration-seal').value:idle?null:state.autoFlow.keys.at(-1)||s.seals[Math.min(state.seq,s.seals.length-1)],next=setup?nextRegistration():idle||state.autoFlow.keys.length?null:s.seals[state.seq+1],stamp=[key,next,setup,idle].join('|');
  if(state.liveGuideKey!==stamp){$('live-seal-thumb').innerHTML=key?sealThumb(key):'<span class="palm-symbol">◉</span>';$('stage-seal-thumb').innerHTML=key?sealThumb(key):'<span class="palm-symbol">◉</span>';$('next-seal-thumb').innerHTML=next?sealThumb(next):'';state.liveGuideKey=stamp;}
- $('live-seal-label').textContent=setup?'지금 등록할 인':s.seals.length?state.seq>=s.seals.length?'결인 완료':'지금 맺을 인':'인 없이 사용';
- $('live-seal-name').textContent=key?sealName(key):'손바닥 펴기';
- $('live-seal-tip').textContent=setup?state.capture?'기록 중 · 자세를 유지하세요.':SEALS[key]?.tip||'등록할 인을 선택하세요.':state.phase==='armed'?s.finish:s.seals.length?'그림대로 맺고 0.28초 유지하세요.':'손바닥을 펴면 차크라가 모입니다.';
+ $('live-seal-label').textContent=setup?'지금 등록할 인':idle?'자동 인식 대기':state.autoFlow.keys.length?'시작 인 인식 완료':s.seals.length?state.seq>=s.seals.length?'결인 완료':'지금 맺을 인':'인 없이 사용';
+ $('live-seal-name').textContent=idle?'술법의 첫 인을 맺으세요':key?sealName(key):'손바닥 펴기';
+ $('live-seal-tip').textContent=setup?state.capture?'기록 중 · 자세를 유지하세요.':SEALS[key]?.tip||'등록할 인을 선택하세요.':idle?'버튼 선택 없이 시작하세요. 손바닥을 펴면 나선환입니다.':state.autoFlow.keys.length?'다음 인으로 술법을 구분합니다.':state.phase==='armed'?s.finish:s.seals.length?'그림대로 맺고 0.28초 유지하세요.':'손바닥을 펴면 차크라가 모입니다.';
  $('next-seal').hidden=!next;$('next-seal-name').textContent=next?sealName(next):'';
  $('stage-seal-caption').textContent=$('live-seal-label').textContent;$('stage-seal-name').textContent=$('live-seal-name').textContent;
- $('seal-hold').style.width=state.detected===key?`${clamp((performance.now()-state.sealSince)/280)*100}%`:'0%';
+ $('seal-hold').style.width=key&&state.detected===key?`${clamp((performance.now()-state.sealSince)/280)*100}%`:'0%';
 }
 renderProfiles();calibrationTip();selectSkill(0);
