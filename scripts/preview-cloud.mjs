@@ -1,4 +1,0 @@
-import http from 'node:http';import fs from 'node:fs';import {localD1} from './local-d1.mjs';import app from '../dist/server/index.js';
-fs.mkdirSync(new URL('../.cache/',import.meta.url),{recursive:true});const DB=localD1(new URL('../.cache/preview.db',import.meta.url).pathname.replace(/^\/([A-Z]:)/,'$1'));
-const port=Number(process.env.PORT)||8770;
-http.createServer(async(req,res)=>{try{const chunks=[];for await(const part of req)chunks.push(part);const request=new Request('http://127.0.0.1:'+port+req.url,{method:req.method,headers:req.headers,...(['GET','HEAD'].includes(req.method)?{}:{body:Buffer.concat(chunks)})});const response=await app.fetch(request,{DB});res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));}catch{res.writeHead(500);res.end('Preview failed.');}}).listen(port,'127.0.0.1',()=>console.log('http://127.0.0.1:'+port));

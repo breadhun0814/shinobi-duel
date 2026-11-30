@@ -12,3 +12,5 @@
 @media(max-width:740px){.guide-skill-button{flex-basis:170px;min-height:64px}.guide-button-copy small{font-size:11px}.pinned-guide .guide-step:first-child .guide-step-number{font-size:11px}.pinned-guide .guide-step-number{font-size:11px}.pinned-guide{max-height:56dvh}.pinned-guide .guide-seals{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
 @media(min-width:1051px){#session:not([hidden]){height:calc(100dvh - 77px);display:flex;flex-direction:column;overflow:hidden}#session>.session-head,#session>.duel-hud,#session>.notice{flex-shrink:0}#session>.workspace{height:auto;flex:1;min-height:0;grid-template-rows:minmax(0,1fr);align-items:stretch;margin-bottom:12px}#session>.jutsu-guide,#session>.footnote{display:none}#session .workspace .console,#session .workspace .pinned-guide{height:100%;max-height:100%}#session .workspace .stage-column{min-height:0;height:100%}#session .workspace .stage{min-height:100px}}
+
+.duel-entry-grid{grid-template-columns:1fr;max-width:880px}.duel-entry-grid>div{min-height:190px}
