@@ -17,9 +17,23 @@ vm.runInContext('Object.assign(app,{roomCodeFrom,invitationUrl,copyInvitation,ap
 const a=env.app,plain=x=>JSON.parse(JSON.stringify(x));
 function tick(seconds){for(let i=0;i<Math.ceil(seconds*60);i++){time+=1000/60;byId('cam').currentTime+=1/60;a.loop(time);assert.equal(stack,0);}}
 (async()=>{
- assert.equal(cameraCalls,0);assert.equal(byId('auto-skill').checked,true);
- a.enter('demo');assert.equal(a.acceptSeal('tiger',time,true),true);assert.equal(a.state.seq,0);assert.equal(a.state.autoFlow.keys.length,1);assert.equal(a.canCast(),false);
- assert.equal(a.acceptSeal('ox',time+400,true),true);assert.equal(a.SKILLS[a.state.skill].id,'wind');assert.equal(a.state.seq,2);
+ assert.equal(cameraCalls,0);assert.equal(byId('auto-skill').checked,false,'Choose a skill before making seals by default');
+ assert.equal(a.SKILLS.length,17);a.enter('demo');
+ for(const id of ['dragonfire','waterbullet','earthdragon','gian','shark']){
+  const index=a.SKILLS.findIndex(s=>s.id===id),skill=a.SKILLS[index];byId('guide-skill-tabs').children[index].click();
+  assert.equal(a.state.skill,index);assert.equal(byId('auto-skill').checked,false);assert.equal(a.state.seq,0);assert.equal(a.canCast(),false);
+  assert.deepEqual(plain(skill.seals),plain(a.BattleCore.sequences[id]));assert.equal(a.acceptSeal('unknown',time,true),false);
+  if(id==='gian'){assert.equal(a.acceptSeal('ram',time,true),false);assert.equal(a.state.skill,index,'Overlapping first signs must not switch to fireball');}
+  for(const key of skill.seals){time+=350;assert.equal(a.acceptSeal(key,time,true),true,id+' accepts its complete ordered sequence');}
+  assert.equal(a.state.phase,'armed');assert.equal(a.state.seq,skill.seals.length);assert.equal(a.cast(),true);tick(5);assert.equal(a.state.phase,'seals');assert.equal(a.state.skill,index);
+ }
+ // Identical poses belonging to unrelated skills cannot steal the selected single-sign attack.
+ const savedProfiles=a.state.profiles;a.state.source='camera';a.selectSkill(a.SKILLS.findIndex(s=>s.id==='gian'));
+ const feature={count:2,values:Array(126).fill(.2)};a.state.profiles={snake:[{count:2,mean:feature.values,limit:.1}],ram:[{count:2,mean:feature.values,limit:.1}]};
+ assert.equal(a.matchSeal(feature).key,'snake');assert.equal(a.matchSeal({count:1,values:Array(63).fill(.2)}),null);assert.equal(a.matchSeal({count:2,values:Array(126).fill(3)}).key,null);
+ a.state.profiles=savedProfiles;a.stop();
+ a.enter('demo');a.selectSkill(0);byId('auto-skill').checked=true;assert.equal(a.acceptSeal('tiger',time,true),true);assert.equal(a.state.seq,0);assert.equal(a.state.autoFlow.keys.length,1);assert.equal(a.canCast(),false);
+ assert.equal(a.acceptSeal('ox',time+400,true),true);assert.equal(a.state.autoFlow.keys.length,2,'Shared prefix waits for the next sign');
  for(const k of ['dog','hare','snake'])assert.equal(a.acceptSeal(k,time+500,true),true);assert.equal(a.state.phase,'armed');assert.equal(a.cast(),true);tick(4);
  a.acceptSeal('tiger',time,true);a.acceptSeal('hare',time+350,true);assert.equal(a.SKILLS[a.state.skill].id,'wall');assert.equal(a.state.seq,2);
  a.selectSkill(0,true);a.acceptSeal('tiger',time,true);time+=2900;a.tickAuto(time);assert.equal(a.SKILLS[a.state.skill].id,'waterclone');assert.equal(a.state.phase,'armed');
@@ -32,7 +46,7 @@ function tick(seconds){for(let i=0;i<Math.ceil(seconds*60);i++){time+=1000/60;by
  assert.ok(a.state.profiles.rat);assert.equal(byId('calibration-seal').value,'rat');assert.ok(storage.size);const old=JSON.stringify(a.state.profiles.rat);
  a.startCapture();c=a.state.capture;a.captureFrame(null,c.start+3000);assert.equal(JSON.stringify(a.state.profiles.rat),old,'A failed retry keeps the old registration');
  a.saveRegistration();assert.equal(a.state.active,false);assert.ok(storage.get('shinobi-seals-v1'));assert.equal(byId('home-profile-count').textContent,'1 / 13인 등록');
- await a.startCamera();assert.equal(a.state.setupMode,false,'Saved profiles allow immediate play');assert.equal(byId('auto-skill').checked,true);
+ await a.startCamera();assert.equal(a.state.setupMode,false,'Saved profiles allow immediate play');assert.equal(byId('auto-skill').checked,false);
  a.openRegistration('rat',true);byId('next-registration').click();assert.equal(byId('calibration-seal').value,'ox');assert.ok(a.state.capture);c=a.state.capture;assert.equal(c.delay,2000);a.captureFrame({count:2,values},c.start+1000);assert.equal(c.samples.length,0,'Preparation frames are not recorded');const oxValues=values.map(v=>v+1);for(let i=0;i<22;i++)a.captureFrame({count:2,values:oxValues},c.start+2100+i*70);a.captureFrame(null,c.start+4100);assert.ok(a.state.profiles.ox);assert.equal(byId('calibration-seal').value,'ox','Combined Next still never advances after success');
  const oldOx=JSON.stringify(a.state.profiles.ox[0]);byId('add-pose-variant').click();c=a.state.capture;assert.equal(c.append,true);const alternative=oxValues.map(v=>v+.12);for(let i=0;i<22;i++)a.captureFrame({count:2,values:alternative},c.start+1000+i*70);a.captureFrame(null,c.start+3000);assert.equal(a.state.profiles.ox.length,2);assert.equal(JSON.stringify(a.state.profiles.ox[0]),oldOx,'Additional comfortable poses must preserve the existing pose');assert.equal(a.validProfiles(a.state.profiles).ox.length,2);
  const callsBeforeTraining=cameraCalls;a.state.registrationOnly=true;a.saveRegistration(true);assert.equal(a.state.active,true);assert.equal(a.state.setupMode,false);assert.equal(a.state.registrationOnly,false);assert.equal(cameraCalls,callsBeforeTraining,'Save and train reuses the camera');
@@ -42,7 +56,7 @@ function tick(seconds){for(let i=0;i<Math.ceil(seconds*60);i++){time+=1000/60;by
  byId('duel-difficulty').value='normal';
  a.state.profiles=Object.fromEntries(Object.keys(a.SEALS).map((k,i)=>[k,[{count:2,mean:values.map(x=>x+i*.3),limit:.1}]]));
  a.state.source='demo';a.stop();byId('duel-demo').checked=true;await a.duelStart('ai');assert.equal(a.duel.match.phase,'countdown','AI starts with one click');const originalStart=a.duel.match.startAt;time+=50;a.duelReady();assert.equal(a.duel.match.startAt,originalStart,'Repeated Ready cannot restart a round');assert.equal(a.duel.aiNext-a.duel.match.startAt,10000);time+=3001;a.BattleCore.advance(a.duel.match,time);a.duelAI(time);assert.equal(a.duel.ai,null,'Opening must leave time for human seals');
- a.acceptSeal('tiger',time,true);a.acceptSeal('hare',time+300,true);assert.equal(a.duel.match.players[0].skill,'wall');assert.equal(a.duel.match.players[0].seal,2,'Buffered prefix is replayed to authoritative combat rules');
+ byId('auto-skill').checked=true;a.acceptSeal('tiger',time,true);a.acceptSeal('hare',time+300,true);assert.equal(a.duel.match.players[0].skill,'wall');assert.equal(a.duel.match.players[0].seal,2,'Buffered prefix is replayed to authoritative combat rules');
  a.state.source='camera';a.state.cameraReady=true;a.openRegistration('hare');assert.equal(a.state.setupMode,true);assert.equal(byId('calibration').hidden,false);assert.equal(a.canCast(),false);assert.equal(a.duel.match.phase,'active');assert.match(byId('registration-context').textContent,/멈췄/);a.saveRegistration();assert.equal(a.state.setupMode,false);assert.equal(byId('calibration').hidden,true);assert.equal(a.duel.match.phase,'active');
  const m=a.duel.match;a.BattleCore.select(m,1,'orb',time-2000);a.duel.ai={id:'orb',next:time};a.duelAI(time);assert.equal(m.queue.length,1);assert.equal(m.queue[0].at-time,4900,'Normal AI projectile has 4.9 seconds of travel');assert.equal(a.duel.aiNext-time,8000,'AI rests eight seconds after casting');a.BattleCore.advance(m,time+1000);assert.equal(m.players[0].hp,100,'Player has time to react');a.duelRender();assert.match(byId('duel-warning').textContent,/접근 중/);a.BattleCore.advance(m,time+5000);assert.equal(m.players[0].hp,95);time+=5000;
  m.players[1].cooldowns.orb=0;a.BattleCore.select(m,1,'orb',time-2000);a.duel.ai={id:'orb',next:time};a.duelAI(time);const frozen=a.duelNow(),deadline=m.endAt,landing=m.queue[0].at;
@@ -53,5 +67,5 @@ function tick(seconds){for(let i=0;i<Math.ceil(seconds*60);i++){time+=1000/60;by
  const flow=a.SealRouter.push(a.SealRouter.create(),'tiger',0,a.SKILLS).flow;assert.equal(a.SealRouter.held(flow,'tiger',1500,a.SKILLS),null,'Do not steal a slow long-sequence start');assert.equal(a.SealRouter.held(flow,'tiger',3000,a.SKILLS,2000),null,'Pose loss resets continuous hold');assert.equal(a.SealRouter.held(flow,'tiger',4900,a.SKILLS,2000).id,'waterclone');
  a.stop();env.Math=Object.create(Math);env.Math.random=()=>0;
  for(const [level,minFirstHit]of [['easy',27900],['normal',19400],['hard',13600]]){byId('duel-difficulty').value=level;await a.duelStart('ai');a.duelReady();const start=a.duel.match.startAt;while(a.duel.match.players[0].hp===100&&time<start+minFirstHit+500){time+=100;a.duelTick(.1);}assert.equal(a.duel.match.players[0].hp,95);assert.ok(time-start>=minFirstHit,level+' should leave a complete human preparation window');a.stop();}env.Math=Math;
- console.log('PASS: automatic branching, continuous held signs, saved/live registration, slow AI opening and projectiles at all difficulties, pause/resume clocks and rematch timing. Synthetic models only.');
+ console.log('PASS: five new attacks and finite canvas effects, manual skill locking and scoped pose matching, optional automatic branching, continuous held signs, saved/live registration, slow AI opening and projectiles at all difficulties, pause/resume clocks and rematch timing. Synthetic models only.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

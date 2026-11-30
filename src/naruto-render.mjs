@@ -14,11 +14,11 @@ function cast(){
  const now=performance.now();if(!canCast(now))return false;const s=SKILLS[state.skill];
  const origin=s.mouth?(state.source==='demo'?{x:state.w*.5,y:state.h*.3105,size:state.h*.08}:{...state.face.mouth,size:state.face.width*.32}):state.aim;
  if(!duelCast(s.id))return false;
- state.shot={...origin,targetX:state.w*.5,targetY:state.h*.46,power:1};state.phase='firing';state.phaseTime=0;state.totalShots++;state.charge=1;state.mouthTime=0;
+ state.shot={...origin,targetX:state.w*.5,targetY:state.h*(['dragonfire','waterbullet','earthdragon','gian','shark'].includes(s.id)?.62:.46),power:1};state.phase='firing';state.phaseTime=0;state.totalShots++;state.charge=1;state.mouthTime=0;
  burst(origin.x,origin.y,s.mouth?25:45,450);state.flash=gentle()?0:.13;state.shake=gentle()?0:7;updateUI();return true;
 }
 function burst(x,y,count=130,speed=800){for(let i=0;i<count;i++){const a=Math.random()*Math.PI*2,v=speed*(.2+Math.random()*.8);state.particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:0,max:.45+Math.random()*.8,hot:i%4===0});}if(state.particles.length>MAX_PARTICLES)state.particles.splice(0,state.particles.length-MAX_PARTICLES);}
-function duration(id){return ({phoenix:2.6,wind:2.5,wall:2.8,waterclone:3.1,shadow:3,fire:1.9,water:1.9,clone:2.5,illusion:2.5,summon:2.4})[id]||.85;}
+function duration(id){return ({dragonfire:2.8,waterbullet:2.5,earthdragon:3.2,gian:2.2,shark:3.1,phoenix:2.6,wind:2.5,wall:2.8,waterclone:3.1,shadow:3,fire:1.9,water:1.9,clone:2.5,illusion:2.5,summon:2.4})[id]||.85;}
 function impact(){const s=state.shot;if(!s)return;const id=SKILLS[state.skill].id;if(['clone','illusion','summon','wall','waterclone','shadow'].includes(id))return;burst(s.targetX,s.targetY,fxLevel()===1?90:160,state.h*2);for(let i=0;i<4;i++)state.rings.push({x:s.targetX,y:s.targetY,r:s.size*.4,life:0,max:.7+i*.15,speed:600+i*350});state.flash=gentle()?0:.4;state.shake=gentle()?0:24;}
 function drawMouthJutsu(id,s,elapsed,t){
  // 顔が消えた場合は最後の口の位置に炎を残しません。
@@ -60,6 +60,7 @@ function drawSummon(s,elapsed,t){
 }
 function drawSkill(id,x,y,r,p,t){ctx.save();ctx.globalCompositeOperation='lighter';if(id==='orb')orb(x,y,r,p,t);else if(id==='lightning')lightning(x,y,r,p,t);else glow(x,y,r*.7,p*.35);ctx.restore();}
 function drawCast(elapsed,t){const s=state.shot;if(!s)return;const id=SKILLS[state.skill].id,q=clamp(elapsed/duration(id));
+ if(drawAdvancedJutsu(id,s,elapsed,t))return;
  if(id==='phoenix'){drawPhoenix(s,elapsed,t);return;}if(id==='wind'){drawWind(s,elapsed,t);return;}if(id==='wall'){drawEarthWall(s,elapsed,t);return;}if(id==='waterclone'){drawWaterClones(elapsed,t);return;}if(id==='shadow'){drawShadow(s,elapsed,t);return;}
  if(id==='fire'||id==='water'){drawMouthJutsu(id,s,elapsed,t);return;}if(id==='clone'||id==='illusion'){drawClones(elapsed,t,id==='illusion');return;}if(id==='summon'){drawSummon(s,elapsed,t);return;}
  const x=mix(s.x,s.targetX,q*q),y=mix(s.y,s.targetY,q*q),r=mix(s.size*.8,state.h*.42,q*q);drawSkill(id,x,y,r,1,t*1.4);ctx.save();ctx.globalCompositeOperation='lighter';ctx.strokeStyle=rgba(.4);ctx.lineWidth=2;for(let i=0;i<4;i++){const u=clamp(q-i*.12);circle(mix(s.x,s.targetX,u*u),mix(s.y,s.targetY,u*u),mix(s.size*.4,state.h*.3,u*u));ctx.stroke();}ctx.restore();}
@@ -123,9 +124,9 @@ function updateUI(){
  $('save-and-train').hidden=!state.registrationOnly;$('save-and-train').disabled=!!state.capture||!state.cameraReady;$('save-registration').disabled=!!state.capture||!state.cameraReady;$('save-registration').textContent=state.registrationOnly?'저장하고 메인으로':duel.mode?'저장하고 대결 복귀':'저장하고 수련 복귀';
  $('cancel-registration').textContent=state.registrationOnly?'메인으로':'등록 화면 닫기';
  $('quick-register').textContent=(s.seals[state.seq]?sealName(s.seals[state.seq])+' 인 ':'인 ')+'다시 등록';
- $('auto-mode-label').textContent=$('auto-skill').checked?'첫 인으로 자동 선택':'직접 선택 모드';$('auto-return').hidden=$('auto-skill').checked;
+ $('auto-mode-label').textContent=$('auto-skill').checked?'첫 인으로 자동 선택':'직접 선택 모드';$('auto-return').hidden=true;
  const choices=SealRouter.candidates(state.autoFlow,autoSkills()),pending=state.autoFlow.keys.length>0,short=pending&&choices.find(j=>j.seals.length===state.autoFlow.keys.length);
- $('auto-status').textContent=pending?(short?sealName(state.autoFlow.keys.at(-1))+' 인을 '+(SealRouter.HOLD/1000)+'초 더 유지하거나 다음 인을 맺으세요.':'다음 인을 이어서 맺으세요.'):$('auto-skill').checked?(state.seq?'결인을 이어서 맺으세요.':demo?'개별 인 버튼으로 자동 선택을 연습할 수 있어요.':'사용할 술법의 첫 인을 맺어주세요.'):'술법 직접 선택에서 바꾸거나 자동 인식으로 돌아가세요.';
+ $('auto-status').textContent=pending?(short?sealName(state.autoFlow.keys.at(-1))+' 인을 '+(SealRouter.HOLD/1000)+'초 더 유지하거나 다음 인을 맺으세요.':'다음 인을 이어서 맺으세요.'):$('auto-skill').checked?(state.seq?'결인을 이어서 맺으세요.':demo?'개별 인 버튼으로 자동 선택을 연습할 수 있어요.':'사용할 술법의 첫 인을 맺어주세요.'):s.name+' 선택 중 · 왼쪽 순서대로 인을 맺으세요.';
  $('auto-candidates').textContent=pending?choices.map(j=>j.name+(j===short?' · 유지':j.seals[state.autoFlow.keys.length]?' · 다음 '+sealName(j.seals[state.autoFlow.keys.length]):'')).join(' / '):'';
  if(state.setupMode){$('stage-state').textContent=state.capture?'인 등록 중':sealName($('calibration-seal').value)+' 인을 보여주세요';$('stage-tip').textContent=state.capture?'기록이 끝날 때까지 같은 자세를 유지하세요.':'오른쪽 예시처럼 맺고 현재 인 등록을 누르세요.';}
  else if(pending){$('stage-state').textContent='시작 인: '+sealName(state.autoFlow.keys[0]);$('stage-tip').textContent=$('auto-status').textContent;$('sequence-status').textContent=$('auto-candidates').textContent;}

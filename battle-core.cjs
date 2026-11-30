@@ -11,9 +11,15 @@ const BattleCore=(()=>{
   wind:{damage:20,cost:26,cooldown:6500,flight:850},
   wall:{damage:0,cost:25,cooldown:11000,shield:28,duration:6000},
   waterclone:{damage:0,cost:22,cooldown:10000,evade:1,duration:5000},
-  shadow:{damage:3,cost:26,cooldown:11000,flight:750,stun:1300}
+  shadow:{damage:3,cost:26,cooldown:11000,flight:750,stun:1300},
+  dragonfire:{damage:24,cost:30,cooldown:8500,flight:1100},
+  waterbullet:{damage:18,cost:24,cooldown:6500,flight:900},
+  earthdragon:{damage:7,cost:30,cooldown:10000,flight:1200,hits:3,interval:300},
+  gian:{damage:18,cost:24,cooldown:7000,flight:900},
+  shark:{damage:32,cost:42,cooldown:14000,flight:1400}
  };
  const sequences={orb:[],lightning:['ox','hare','monkey'],fire:['snake','ram','monkey','boar','horse','tiger'],clone:['clone'],summon:['boar','dog','bird','monkey','ram'],water:['dragon','tiger','hare'],illusion:['ram','snake','tiger'],phoenix:['rat','tiger','dog','ox','hare','tiger'],wind:['tiger','ox','dog','hare','snake'],wall:['tiger','hare','boar','dog'],waterclone:['tiger'],shadow:['rat']};
+ Object.assign(sequences,{dragonfire:['snake','dragon','hare','tiger'],waterbullet:['tiger','ox','tiger','rat'],earthdragon:['ram','horse','dragon'],gian:['snake'],shark:['tiger','ox','dragon','hare','dog','bird','rat','clone','dragon','ram']});
  const player=()=>({hp:100,chakra:100,shield:0,shieldUntil:0,clonesUntil:0,evade:0,evadeUntil:0,stunUntil:0,busyUntil:0,cooldowns:{},skill:'orb',seal:0,sealAt:0,selectedAt:0,ready:false});
  function create(now=0){return {phase:'waiting',players:[player(),player()],startAt:0,endAt:0,last:now,winner:null,reason:'',queue:[],attacks:{},serial:0,events:[],eventId:0};}
  function event(m,type,data,now){m.events.push({id:++m.eventId,type,at:now,...data});if(m.events.length>40)m.events.splice(0,m.events.length-40);}
